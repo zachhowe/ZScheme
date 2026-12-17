@@ -218,3 +218,15 @@ In development since 2026-08-13.
     identifier, and so for `&`, `%`, `~`, `#` and `@`. `.` is deliberately left unmapped — CLR
     type names like `System.Object` are sanitized through the same function and must keep their
     dots, so a ZScheme identifier containing `.` still fails C#-backend compilation.
+
+## Fixed — language server
+
+- **A test file could not import its own executable's entry module.** The test suite of an
+  executable package imports `src/main.zs` by bare name — `(import main)` — because an
+  executable has no import prefix to qualify it with. `zs test` resolves that because
+  `PackageTester` puts the main source directory first on the module search path; the language
+  server's test context added only the test directory, so editing such a file reported
+  `Module not found: 'main'` and left the whole suite without types or navigation. Every
+  bundled package's tests import through a prefix or an alias, which is why the gap stayed
+  hidden until the first executable package with tests. The language server now mirrors
+  `PackageTester`: `[mainSourceDir, testDir, ...]`.

@@ -1132,9 +1132,10 @@ public sealed class AnalysisService
 
     /// <summary>
     ///     Resolves <paramref name="ownerManifest" />'s test dependencies and merges them into
-    ///     the resolution maps. Mirrors what <c>PackageTester</c> does when compiling test
-    ///     files. Resolution diagnostics are discarded — the LSP is best-effort and should
-    ///     not surface our own setup errors as user-facing diagnostics.
+    ///     the resolution maps, and puts the package's own source directories on the module
+    ///     search path. Mirrors what <c>PackageTester</c> does when compiling test files.
+    ///     Resolution diagnostics are discarded — the LSP is best-effort and should not
+    ///     surface our own setup errors as user-facing diagnostics.
     /// </summary>
     private static void ApplyTestContext(
         PackageManifest ownerManifest,
@@ -1149,11 +1150,26 @@ public sealed class AnalysisService
         HashSet<string> seenFramework
     )
     {
+        // Mirror PackageTester, which compiles each test file with
+        // `ModuleSearchPaths = [mainSourceDir, testDir, ...]`. The main source directory is what
+        // lets a test import the package's own modules by bare name — `(import main)` for an
+        // executable's `src/main.zs`, which has no import prefix to qualify it with. It was
+        // missing here, so every such import reported "Module not found" while editing the
+        // test file, although `zs test` compiled it. Every bundled package's tests import
+        // through a prefix or an alias, which is why the gap stayed hidden until a test suite
+        // imported an executable's entry module.
+        var mainSourceRel = ownerManifest.Sources?.Main;
+        var mainSourceDir = Path.GetFullPath(
+            mainSourceRel is not null ? Path.Combine(ownerDir, mainSourceRel) : ownerDir
+        );
+        if (Directory.Exists(mainSourceDir))
+            AddDistinctPaths(extraSearchPaths, [mainSourceDir]);
+
         if (ownerManifest.Sources?.Test is { } testRel)
         {
             var testDir = Path.GetFullPath(Path.Combine(ownerDir, testRel));
             if (Directory.Exists(testDir))
-                extraSearchPaths.Add(testDir);
+                AddDistinctPaths(extraSearchPaths, [testDir]);
         }
 
         // Test-only ref paths, mirroring PackageTester's test compilation.
