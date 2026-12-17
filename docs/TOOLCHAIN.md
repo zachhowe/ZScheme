@@ -233,8 +233,22 @@ equivalent) for the build. Release runners need none of this.
 
 ## Editors
 
-Editors find the language server as bare `zs-lsp` on PATH, which is the shim — so an editor follows
-whichever toolchain is selected, including a per-project `.zscheme-version`, with no configuration.
+The language server on PATH is `zs-lsp`, which is the shim — so an editor follows whichever
+toolchain is selected, including a per-project `.zscheme-version`, with no configuration. The
+Zed extension resolves the server in this order:
+
+1. `ZSCHEME_LSP_PATH`, if set.
+2. The first `zs-lsp` on the worktree's PATH, handed to Zed as an absolute path. A bare name
+   is not enough there: Zed spawns the server from the extension's work directory, and Windows
+   looks for a bare name in that directory before it consults the PATH, so `zs-lsp` was never
+   found even with `~/.zscheme/bin` on the PATH.
+3. The shim itself — `$ZSCHEME_HOME/bin/zs-lsp`, or `~/.zscheme/bin/zs-lsp` (`zs-lsp.exe` on
+   Windows) — so the extension works even when that directory is not on Zed's PATH. On
+   Windows the home comes from `USERPROFILE`, not `HOME`, which Git Bash sets to a POSIX path.
+4. The bare name `zs-lsp`, as a last resort.
+
+`editor/zed/extension.wasm` is built with `cargo build --release --target wasm32-wasip2` in
+`editor/zed/`, copying `target/wasm32-wasip2/release/zscheme_zed.wasm` over it.
 
 Two settings bypass the shim by design, for pointing an editor at a specific build:
 

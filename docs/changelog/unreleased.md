@@ -107,6 +107,20 @@ In development since 2026-08-13.
   occurrence; `--fix ZS0006,ZS0007` restricts the rewrite to the listed codes, and issues
   outside the scope are counted in the summary rather than treated as failures. A code with
   no fix is a usage error, and a file that does not type-check is still never rewritten.
+- **The Zed extension finds `zs-lsp` itself instead of asking Zed to.** It handed Zed the
+  bare name `zs-lsp`, and Zed spawns a language server from the extension's work directory,
+  where Windows looks for a bare name before it consults the `PATH` — so even with
+  `~/.zscheme/bin` on the `PATH` the server failed to start with "The system cannot find the
+  file specified", and the only way out was `ZSCHEME_LSP_PATH` pointing at one specific
+  binary, which then silently stops following `zsup use` and `.zscheme-version`. The
+  extension now resolves the server in this order: `ZSCHEME_LSP_PATH` if set; else the first
+  `zs-lsp` on the worktree's `PATH`, as an absolute path; else zsup's shim in
+  `$ZSCHEME_HOME/bin` or `~/.zscheme/bin`, which follows the selected toolchain exactly as
+  the shim on the `PATH` does. The home is derived from the environment the way
+  `ZSchemeHome.GetHome` derives it — on Windows from `USERPROFILE` rather than `HOME`, which
+  Git Bash sets to a POSIX path. `TOOLCHAIN.md` now also records how `extension.wasm` is
+  built, which was written down nowhere.
+
 ## Changed — language
 - **`export` is spelled `provide`, and type declarations dropped their `define-` prefix.**
   Both moves follow Racket: it spells the module-export form `provide`, and it treats
