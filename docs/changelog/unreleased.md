@@ -244,3 +244,11 @@ In development since 2026-08-13.
   bundled package's tests import through a prefix or an alias, which is why the gap stayed
   hidden until the first executable package with tests. The language server now mirrors
   `PackageTester`: `[mainSourceDir, testDir, ...]`.
+
+- **A dependency's diagnostics were published under the open file.** The language server
+  type-checks imported modules from source, so their diagnostics land in the same bag as the
+  open document's, and the publish step mapped every one of them onto the open document's
+  URI. zunit's `test-suite` macro is a `define-class`, so every test suite showed a ZS0007
+  warning at zunit.zs's line and column — on whatever unrelated code sat at that position in
+  the test file. Diagnostics are now published only when their span names the open document
+  (full paths, without regard to case); one naming no file is still the document's own.

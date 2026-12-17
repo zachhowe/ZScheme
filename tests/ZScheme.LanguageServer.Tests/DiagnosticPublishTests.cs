@@ -10,6 +10,12 @@ namespace ZScheme.LanguageServer.Tests;
 
 public sealed class DiagnosticPublishTests
 {
+    /// <summary>The document the bag's diagnostics are published under. Publish filters by
+    ///     the span's file, so a diagnostic has to name this path to be this document's —
+    ///     a bare <c>"test.zs"</c> is some other file.</summary>
+    private const string DocPath = "/abs/test.zs";
+    private static readonly DocumentUri DocUri = DocumentUri.Parse("file:///abs/test.zs");
+
     private static DocumentState StateWith(DiagnosticBag bag)
     {
         return new DocumentState(
@@ -30,15 +36,12 @@ public sealed class DiagnosticPublishTests
         var bag = new DiagnosticBag();
         bag.Warning(
             "Unused binding 'x'",
-            new SourceSpan("test.zs", 1, 7, 1),
+            new SourceSpan(DocPath, 1, 7, 1),
             DiagnosticCodes.UnusedBinding,
             ["x"]
         );
 
-        var published = TextDocumentSyncHandler.ConvertDiagnostics(
-            DocumentUri.Parse("file:///test.zs"),
-            StateWith(bag)
-        );
+        var published = TextDocumentSyncHandler.ConvertDiagnostics(DocUri, StateWith(bag));
 
         var diagnostic = Assert.Single(published);
         Assert.NotNull(diagnostic.Tags);
@@ -51,15 +54,12 @@ public sealed class DiagnosticPublishTests
         var bag = new DiagnosticBag();
         bag.Hint(
             "'System.Text.StringBuilder' can be written as 'StringBuilder'",
-            new SourceSpan("test.zs", 3, 19, "System.Text.".Length),
+            new SourceSpan(DocPath, 3, 19, "System.Text.".Length),
             DiagnosticCodes.RedundantTypeQualifier,
             ["StringBuilder", "System.Text"]
         );
 
-        var published = TextDocumentSyncHandler.ConvertDiagnostics(
-            DocumentUri.Parse("file:///test.zs"),
-            StateWith(bag)
-        );
+        var published = TextDocumentSyncHandler.ConvertDiagnostics(DocUri, StateWith(bag));
 
         var diagnostic = Assert.Single(published);
         Assert.Equal(
@@ -76,17 +76,60 @@ public sealed class DiagnosticPublishTests
         var bag = new DiagnosticBag();
         bag.Error(
             "Undefined variable 'y'",
-            new SourceSpan("test.zs", 1, 1, 1),
+            new SourceSpan(DocPath, 1, 1, 1),
             DiagnosticCodes.UndefinedVariable,
             ["y"]
         );
 
-        var published = TextDocumentSyncHandler.ConvertDiagnostics(
-            DocumentUri.Parse("file:///test.zs"),
-            StateWith(bag)
-        );
+        var published = TextDocumentSyncHandler.ConvertDiagnostics(DocUri, StateWith(bag));
 
         Assert.Null(Assert.Single(published).Tags);
+    }
+
+    /// <summary>
+    ///     The analysis compiles imported modules from source, so their diagnostics land in
+    ///     the same bag as the open document's. zunit's <c>test-suite</c> macro is a
+    ///     <c>define-class</c>, which surfaced as a ZS0007 warning at zunit.zs's line and
+    ///     column inside every test file that used it — on whatever unrelated code sat there.
+    /// </summary>
+    [Fact]
+    public void Diagnostic_InAnotherFile_IsNotPublishedUnderThisDocument()
+    {
+        var bag = new DiagnosticBag();
+        bag.Warning(
+            "'define-class' is deprecated. Write 'class' instead",
+            new SourceSpan("/abs/zunit/src/zunit.zs", 24, 7, "define-class".Length),
+            DiagnosticCodes.DeprecatedKeyword,
+            ["class"]
+        );
+
+        var published = TextDocumentSyncHandler.ConvertDiagnostics(DocUri, StateWith(bag));
+
+        Assert.Empty(published);
+    }
+
+    [Fact]
+    public void Diagnostic_InThisFile_IsPublished_WhateverTheCase()
+    {
+        // The compiler spells a path as the client's URI does, and a Windows drive letter's
+        // case is not stable across that round trip.
+        var bag = new DiagnosticBag();
+        bag.Warning("w", new SourceSpan(DocPath.ToUpperInvariant(), 1, 1, 1));
+
+        var published = TextDocumentSyncHandler.ConvertDiagnostics(DocUri, StateWith(bag));
+
+        Assert.Single(published);
+    }
+
+    [Fact]
+    public void Diagnostic_WithNoFile_IsPublishedUnderThisDocument()
+    {
+        var bag = new DiagnosticBag();
+        bag.Error("analysis failed", new SourceSpan("", 1, 1, 1));
+
+        var published = TextDocumentSyncHandler.ConvertDiagnostics(DocUri, StateWith(bag));
+
+        Assert.Single(published);
     }
 
     [Fact]

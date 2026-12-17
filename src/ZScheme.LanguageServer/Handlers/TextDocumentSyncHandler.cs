@@ -143,42 +143,81 @@ public sealed class TextDocumentSyncHandler(
     ///     code, structured data, tags, and related information.</summary>
     public static Diagnostic[] ConvertDiagnostics(DocumentUri uri, DocumentState state)
     {
+        // The bag holds diagnostics for every source the analysis compiled — the open document
+        // and, because the language server type-checks dependency sources rather than loading
+        // them precompiled, every imported module too. A diagnostic is this document's only when
+        // its span names this file: publishing zunit's `define-class` deprecation under an open
+        // test suite put it at zunit.zs's line and column, on whatever unrelated code happened
+        // to sit there. A diagnostic with no file is the document's own — the convention the
+        // related-information mapping below already follows.
+        var documentPath = uri.GetFileSystemPath();
+
         return
         [
-            .. state.Diagnostics.Diagnostics.Select(d => new Diagnostic
-            {
-                Range = SpanToRange(d.Span),
-                Severity = d.Severity switch
+            .. state
+                .Diagnostics.Diagnostics.Where(d => NamesDocument(d.Span, documentPath))
+                .Select(d => new Diagnostic
                 {
-                    Compiler.Diagnostics.DiagnosticSeverity.Error => DiagnosticSeverity.Error,
-                    Compiler.Diagnostics.DiagnosticSeverity.Hint => DiagnosticSeverity.Hint,
-                    _ => DiagnosticSeverity.Warning,
-                },
-                Source = "zscheme",
-                Message = d.Message,
-                Code = d.Code is null ? (DiagnosticCode?)null : new DiagnosticCode(d.Code),
-                Data = d.Data is null ? null! : JArray.FromObject(d.Data),
-                Tags =
-                    d.Code is not null && TagsByCode.TryGetValue(d.Code, out var tags)
-                        ? new Container<DiagnosticTag>(tags)
-                        : null,
-                RelatedInformation = d.Related is null
-                    ? null
-                    : new Container<DiagnosticRelatedInformation>(
-                        d.Related.Select(r => new DiagnosticRelatedInformation
-                        {
-                            Location = new Location
+                    Range = SpanToRange(d.Span),
+                    Severity = d.Severity switch
+                    {
+                        Compiler.Diagnostics.DiagnosticSeverity.Error => DiagnosticSeverity.Error,
+                        Compiler.Diagnostics.DiagnosticSeverity.Hint => DiagnosticSeverity.Hint,
+                        _ => DiagnosticSeverity.Warning,
+                    },
+                    Source = "zscheme",
+                    Message = d.Message,
+                    Code = d.Code is null ? (DiagnosticCode?)null : new DiagnosticCode(d.Code),
+                    Data = d.Data is null ? null! : JArray.FromObject(d.Data),
+                    Tags =
+                        d.Code is not null && TagsByCode.TryGetValue(d.Code, out var tags)
+                            ? new Container<DiagnosticTag>(tags)
+                            : null,
+                    RelatedInformation = d.Related is null
+                        ? null
+                        : new Container<DiagnosticRelatedInformation>(
+                            d.Related.Select(r => new DiagnosticRelatedInformation
                             {
-                                Uri = string.IsNullOrEmpty(r.Span.File)
-                                    ? uri
-                                    : DocumentUri.FromFileSystemPath(r.Span.File),
-                                Range = SpanToRange(r.Span),
-                            },
-                            Message = r.Message,
-                        })
-                    ),
-            }),
+                                Location = new Location
+                                {
+                                    Uri = string.IsNullOrEmpty(r.Span.File)
+                                        ? uri
+                                        : DocumentUri.FromFileSystemPath(r.Span.File),
+                                    Range = SpanToRange(r.Span),
+                                },
+                                Message = r.Message,
+                            })
+                        ),
+                }),
         ];
+    }
+
+    /// <summary>Whether <paramref name="span" /> belongs to the document at
+    /// <paramref name="documentPath" />: the same file, compared as full paths without regard
+    /// to case, because a Windows drive letter's case is not stable across the URI round trip.
+    /// A span naming no file is treated as the document's own.</summary>
+    internal static bool NamesDocument(SourceSpan span, string? documentPath)
+    {
+        var file = span.File;
+        if (string.IsNullOrEmpty(file) || string.IsNullOrEmpty(documentPath))
+            return true;
+        if (string.Equals(file, documentPath, StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        try
+        {
+            return string.Equals(
+                Path.GetFullPath(file),
+                Path.GetFullPath(documentPath),
+                StringComparison.OrdinalIgnoreCase
+            );
+        }
+        catch (Exception e)
+            when (e is ArgumentException or PathTooLongException or NotSupportedException)
+        {
+            // Not a path at all, so not this document's.
+            return false;
+        }
     }
 
     public static Range SpanToRange(SourceSpan span)
